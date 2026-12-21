@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">识屏刷题</string>
+    <string name="accessibility_service_label">识屏刷题·无障碍取题服务</string>
+    <string name="accessibility_service_description">读取学习通答题页面的题目与选项文字，用于本地自动刷题。仅辅助日常测验与章节习题，不用于考试。</string>
+</resources>
