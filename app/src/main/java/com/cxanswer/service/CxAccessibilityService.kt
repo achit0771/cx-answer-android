@@ -10,8 +10,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.cxanswer.answer.AnswerEngine
 import com.cxanswer.answer.DeepSeekClient
+import com.cxanswer.answer.QuestionBankClient
 import com.cxanswer.click.GestureClicker
 import com.cxanswer.db.AppDatabase
+import com.cxanswer.model.AnswerSource
 import com.cxanswer.model.Question
 import com.cxanswer.ui.AppSettings
 import kotlinx.coroutines.CoroutineScope
@@ -56,13 +58,20 @@ class CxAccessibilityService : AccessibilityService() {
 
         scope.launch {
             val dao = AppDatabase.get(this@CxAccessibilityService).answerDao()
-            val engine = AnswerEngine(dao) {
-                val key = AppSettings.getApiKey(this@CxAccessibilityService)
-                if (key.isBlank()) null else DeepSeekClient(key)
-            }
+            val engine = AnswerEngine(
+                dao,
+                bank = {
+                    val token = AppSettings.getTkToken(this@CxAccessibilityService)
+                    if (token.isBlank()) null else QuestionBankClient(token)
+                },
+                llm = {
+                    val key = AppSettings.getApiKey(this@CxAccessibilityService)
+                    if (key.isBlank()) null else DeepSeekClient(key)
+                }
+            )
             val result = engine.answer(q)
             val label = optionLabel(result.optionIndex)
-            updateOverlay("答案: " + label + " (" + result.source + ")")
+            updateOverlay("答案: " + label + " (" + sourceLabel(result.source) + ")")
 
             // 自动作答开关（默认开，需在设置里关闭）
             if (result.optionIndex >= 0 && AppSettings.getAutoAnswer(this@CxAccessibilityService)) {
@@ -78,6 +87,13 @@ class CxAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         hideOverlay()
         super.onDestroy()
+    }
+
+    private fun sourceLabel(source: AnswerSource): String = when (source) {
+        AnswerSource.CACHE -> "缓存"
+        AnswerSource.BANK -> "题库"
+        AnswerSource.LLM -> "AI"
+        AnswerSource.NONE -> "无"
     }
 
     // ---- 悬浮窗 ----
@@ -114,7 +130,6 @@ class CxAccessibilityService : AccessibilityService() {
             overlayView = container
             windowManager?.addView(container, params)
         } catch (e: Exception) {
-            // 悬浮窗添加失败不阻塞主流程
             overlayView = null
             overlayText = null
         }

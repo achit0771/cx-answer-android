@@ -10,10 +10,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 答题引擎：三层命中 —— 本地 Room 缓存精确匹配 -> LLM 作答 -> 不确定。
+ * 答题引擎：三层命中 —— Room 缓存 -> 题库 API -> DeepSeek 兜底。
  */
 class AnswerEngine(
     private val dao: AnswerDao,
+    private val bank: suspend () -> QuestionBankClient?,
     private val llm: () -> DeepSeekClient?,
 ) {
 
@@ -25,12 +26,28 @@ class AnswerEngine(
             return AnswerResult(cached.answerIndex, AnswerSource.CACHE, confidence = 1f)
         }
 
-        // 2) LLM 作答
+        // 2) 题库 API
+        val bankClient = bank()
+        if (bankClient != null) {
+            val answerText = bankClient.query(question.stem, question.options)
+            if (answerText != null) {
+                val idx = QuestionBankClient.mapAnswerToOption(answerText, question.options)
+                if (idx >= 0) {
+                    cache(hash, question, idx)
+                    return AnswerResult(idx, AnswerSource.BANK, confidence = 0.9f)
+                }
+            }
+        }
+
+        // 3) DeepSeek 兜底
         val client = llm() ?: return AnswerResult(-1, AnswerSource.NONE)
         val index = client.chooseOption(question.stem, question.options)
         if (index < 0) return AnswerResult(-1, AnswerSource.NONE)
+        cache(hash, question, index)
+        return AnswerResult(index, AnswerSource.LLM, confidence = 0.8f)
+    }
 
-        // 3) 落库缓存
+    private suspend fun cache(hash: String, question: Question, index: Int) {
         withContext(Dispatchers.IO) {
             dao.upsert(
                 AnswerCacheEntity(
@@ -42,6 +59,5 @@ class AnswerEngine(
                 )
             )
         }
-        return AnswerResult(index, AnswerSource.LLM, confidence = 0.8f)
     }
 }

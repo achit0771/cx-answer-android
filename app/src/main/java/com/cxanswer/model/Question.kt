@@ -18,4 +18,4 @@ data class AnswerResult(
     val confidence: Float = 0f,
 )
 
-enum class AnswerSource { CACHE, LLM, NONE }
+enum class AnswerSource { CACHE, BANK, LLM, NONE }
