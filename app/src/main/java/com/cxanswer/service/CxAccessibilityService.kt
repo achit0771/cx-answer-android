@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.util.Log
 import android.view.Gravity
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -23,42 +24,58 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/**
- * 无障碍服务：监听窗口变化，提取题目 -> 答题 -> 模拟点击。
- * 悬浮窗由本服务直接用 TYPE_ACCESSIBILITY_OVERLAY 管理（该窗口类型仅无障碍服务可用）。
- */
 class CxAccessibilityService : AccessibilityService() {
+
+    companion object {
+        private const val TAG = "CxAnswer"
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var lastFingerprint: String? = null
     private var lastOptionNodes: List<android.view.accessibility.AccessibilityNodeInfo> = emptyList()
 
-    // 题库 token 内存缓存（避免每次答题都拉取下发 URL）
     private var cachedBankToken: String? = null
 
-    // 悬浮窗
     private var windowManager: WindowManager? = null
     private var overlayView: LinearLayout? = null
     private var overlayText: TextView? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        Log.i(TAG, "无障碍服务已连接")
         GestureClicker.attach(this)
         showOverlay()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-            event.eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return
+        val et = event.eventType
+        if (et != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            et != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return
 
-        val root = rootInActiveWindow ?: return
-        val extracted = QuestionExtractor.extract(root) ?: return
+        Log.d(TAG, "收到事件 type=" + et + " pkg=" + event.packageName + " cls=" + event.className)
+
+        val root = rootInActiveWindow
+        if (root == null) {
+            Log.w(TAG, "rootInActiveWindow 为 null")
+            debug("调试：root=null")
+            return
+        }
+
+        val extracted = QuestionExtractor.extract(root)
+        if (extracted == null) {
+            val diag = QuestionExtractor.diagnose(root)
+            Log.w(TAG, "提取失败 -> " + diag)
+            debug("调试：" + diag)
+            return
+        }
+
         val q: Question = extracted.question
         val fp = q.fingerprint()
         if (fp == lastFingerprint) return
         lastFingerprint = fp
         lastOptionNodes = extracted.optionNodes
+        Log.i(TAG, "提取成功 题干=" + q.stem.take(60) + " 选项=" + q.options.joinToString("|"))
 
         scope.launch {
             val dao = AppDatabase.get(this@CxAccessibilityService).answerDao()
@@ -75,11 +92,11 @@ class CxAccessibilityService : AccessibilityService() {
             )
             val result = engine.answer(q)
             val label = optionLabel(result.optionIndex)
+            Log.i(TAG, "答题结果 答案=" + label + " 来源=" + result.source)
             updateOverlay("答案: " + label + " (" + sourceLabel(result.source) + ")")
 
-            // 自动作答开关（默认开，需在设置里关闭）
             if (result.optionIndex >= 0 && AppSettings.getAutoAnswer(this@CxAccessibilityService)) {
-                delay(600) // 拟人化延迟
+                delay(600)
                 val node = lastOptionNodes.getOrNull(result.optionIndex)
                 GestureClicker.clickNode(node)
             }
@@ -89,16 +106,14 @@ class CxAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        Log.i(TAG, "无障碍服务销毁")
         hideOverlay()
         super.onDestroy()
     }
 
-    /** 解析题库 token：手动填 > 服务端下发 > 预置默认 */
     private suspend fun resolveBankToken(context: Context): String {
-        // 1. 手动填优先
         val manual = AppSettings.getTkToken(context)
         if (manual.isNotBlank()) return manual
-        // 2. 服务端下发（可更新）
         cachedBankToken?.let { if (it.isNotBlank()) return it }
         val url = AppSettings.getTkTokenUrl(context).ifBlank { QuestionBankClient.DEFAULT_TOKEN_URL }
         val t = QuestionBankClient.fetchToken(url)
@@ -106,7 +121,6 @@ class CxAccessibilityService : AccessibilityService() {
             cachedBankToken = t
             return t
         }
-        // 3. 预置默认 token 兜底
         return QuestionBankClient.DEFAULT_TOKEN
     }
 
@@ -115,6 +129,10 @@ class CxAccessibilityService : AccessibilityService() {
         AnswerSource.BANK -> "题库"
         AnswerSource.LLM -> "AI"
         AnswerSource.NONE -> "无"
+    }
+
+    private fun debug(msg: String) {
+        updateOverlay(msg)
     }
 
     // ---- 悬浮窗 ----
@@ -142,15 +160,16 @@ class CxAccessibilityService : AccessibilityService() {
                 setPadding(24, 16, 24, 16)
             }
             val text = TextView(this).apply {
-                text = "识屏刷题运行中"
+                text = "等待学习通答题页..."
                 setTextColor(Color.WHITE)
-                textSize = 14f
+                textSize = 13f
             }
             container.addView(text)
             overlayText = text
             overlayView = container
             windowManager?.addView(container, params)
         } catch (e: Exception) {
+            Log.e(TAG, "悬浮窗添加失败", e)
             overlayView = null
             overlayText = null
         }
