@@ -55,7 +55,10 @@ class QuestionBankClient(private val token: String) {
     private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
 
     companion object {
-        /** 默认 token 下发 URL（GitHub Gist，token 不硬编码进 APK） */
+        /** 预置默认 token（兜底；token 失效可改 Gist 下发覆盖，无需重打包） */
+        const val DEFAULT_TOKEN = "b55c3d55ccad4a7dbc7899a8e67ed20c"
+
+        /** 默认 token 下发 URL（GitHub Gist，可更新 token） */
         const val DEFAULT_TOKEN_URL =
             "https://gist.githubusercontent.com/achit0771/b9f6b10ea3d438a612bdfb104d0ce346/raw/tk-token.json"
 

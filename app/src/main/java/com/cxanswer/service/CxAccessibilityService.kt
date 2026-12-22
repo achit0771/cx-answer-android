@@ -93,15 +93,21 @@ class CxAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    /** 解析题库 token：手动填优先，否则从下发 URL 拉取并缓存 */
+    /** 解析题库 token：手动填 > 服务端下发 > 预置默认 */
     private suspend fun resolveBankToken(context: Context): String {
+        // 1. 手动填优先
         val manual = AppSettings.getTkToken(context)
         if (manual.isNotBlank()) return manual
+        // 2. 服务端下发（可更新）
         cachedBankToken?.let { if (it.isNotBlank()) return it }
         val url = AppSettings.getTkTokenUrl(context).ifBlank { QuestionBankClient.DEFAULT_TOKEN_URL }
         val t = QuestionBankClient.fetchToken(url)
-        if (t.isNotBlank()) cachedBankToken = t
-        return t
+        if (t.isNotBlank()) {
+            cachedBankToken = t
+            return t
+        }
+        // 3. 预置默认 token 兜底
+        return QuestionBankClient.DEFAULT_TOKEN
     }
 
     private fun sourceLabel(source: AnswerSource): String = when (source) {
