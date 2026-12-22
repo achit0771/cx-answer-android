@@ -7,6 +7,7 @@ object AppSettings {
     private const val PREFS = "cx_settings"
     private const val KEY_API = "api_key"
     private const val KEY_AUTO = "auto_answer"
+    private const val KEY_SHOW_OVERLAY = "show_overlay"
 
     fun getApiKey(context: Context): String {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -26,5 +27,15 @@ object AppSettings {
     fun setAutoAnswer(context: Context, value: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_AUTO, value).apply()
+    }
+
+    fun getShowOverlay(context: Context): Boolean {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return p.getBoolean(KEY_SHOW_OVERLAY, true)
+    }
+
+    fun setShowOverlay(context: Context, value: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_SHOW_OVERLAY, value).apply()
     }
 }

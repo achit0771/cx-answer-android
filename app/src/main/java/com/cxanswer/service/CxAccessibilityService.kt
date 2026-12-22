@@ -1,13 +1,18 @@
 package com.cxanswer.service
 
 import android.accessibilityservice.AccessibilityService
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.view.Gravity
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.widget.LinearLayout
+import android.widget.TextView
 import com.cxanswer.answer.AnswerEngine
 import com.cxanswer.answer.DeepSeekClient
 import com.cxanswer.click.GestureClicker
 import com.cxanswer.db.AppDatabase
 import com.cxanswer.model.Question
-import com.cxanswer.overlay.FloatingWindowService
 import com.cxanswer.ui.AppSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,18 +22,23 @@ import kotlinx.coroutines.launch
 
 /**
  * 无障碍服务：监听窗口变化，提取题目 -> 答题 -> 模拟点击。
- * 第一版 MVP：不自动点击，答案经悬浮窗显示，人工确认后可选自动点击。
+ * 悬浮窗由本服务直接用 TYPE_ACCESSIBILITY_OVERLAY 管理（该窗口类型仅无障碍服务可用）。
  */
 class CxAccessibilityService : AccessibilityService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var lastFingerprint: String? = null
-    private var lastAnswerIndex = -1
     private var lastOptionNodes: List<android.view.accessibility.AccessibilityNodeInfo> = emptyList()
+
+    // 悬浮窗
+    private var windowManager: WindowManager? = null
+    private var overlayView: LinearLayout? = null
+    private var overlayText: TextView? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         GestureClicker.attach(this)
+        showOverlay()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -52,9 +62,9 @@ class CxAccessibilityService : AccessibilityService() {
             }
             val result = engine.answer(q)
             val label = optionLabel(result.optionIndex)
-            FloatingWindowService.update(this@CxAccessibilityService, "答案: $label (${result.source})")
+            updateOverlay("答案: " + label + " (" + result.source + ")")
 
-            // 自动作答开关（默认关，需在设置里开启）
+            // 自动作答开关（默认开，需在设置里关闭）
             if (result.optionIndex >= 0 && AppSettings.getAutoAnswer(this@CxAccessibilityService)) {
                 delay(600) // 拟人化延迟
                 val node = lastOptionNodes.getOrNull(result.optionIndex)
@@ -63,10 +73,70 @@ class CxAccessibilityService : AccessibilityService() {
         }
     }
 
+    override fun onInterrupt() {}
+
+    override fun onDestroy() {
+        hideOverlay()
+        super.onDestroy()
+    }
+
+    // ---- 悬浮窗 ----
+
+    private fun showOverlay() {
+        if (!AppSettings.getShowOverlay(this)) return
+        if (overlayView != null) return
+        try {
+            windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                PixelFormat.TRANSLUCENT
+            )
+            params.gravity = Gravity.TOP or Gravity.START
+            params.x = 40
+            params.y = 200
+
+            val container = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(Color.argb(200, 30, 30, 30))
+                setPadding(24, 16, 24, 16)
+            }
+            val text = TextView(this).apply {
+                text = "识屏刷题运行中"
+                setTextColor(Color.WHITE)
+                textSize = 14f
+            }
+            container.addView(text)
+            overlayText = text
+            overlayView = container
+            windowManager?.addView(container, params)
+        } catch (e: Exception) {
+            // 悬浮窗添加失败不阻塞主流程
+            overlayView = null
+            overlayText = null
+        }
+    }
+
+    private fun hideOverlay() {
+        overlayView?.let { v ->
+            try { windowManager?.removeView(v) } catch (e: Exception) {}
+        }
+        overlayView = null
+        overlayText = null
+    }
+
+    private fun updateOverlay(text: String) {
+        if (overlayView == null && AppSettings.getShowOverlay(this)) {
+            showOverlay()
+        }
+        overlayText?.text = text
+    }
+
     private fun optionLabel(index: Int): String {
         if (index < 0) return "不确定"
         return if (index < 8) ('A'.code + index).toChar().toString() else "?"
     }
-
-    override fun onInterrupt() {}
 }
