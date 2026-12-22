@@ -1,6 +1,7 @@
 package com.cxanswer.service
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.view.Gravity
@@ -10,8 +11,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.cxanswer.answer.AnswerEngine
 import com.cxanswer.answer.DeepSeekClient
+import com.cxanswer.answer.QuestionBankClient
 import com.cxanswer.click.GestureClicker
 import com.cxanswer.db.AppDatabase
+import com.cxanswer.model.AnswerSource
 import com.cxanswer.model.Question
 import com.cxanswer.ui.AppSettings
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +32,9 @@ class CxAccessibilityService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var lastFingerprint: String? = null
     private var lastOptionNodes: List<android.view.accessibility.AccessibilityNodeInfo> = emptyList()
+
+    // 题库 token 内存缓存（避免每次答题都拉取下发 URL）
+    private var cachedBankToken: String? = null
 
     // 悬浮窗
     private var windowManager: WindowManager? = null
@@ -56,13 +62,20 @@ class CxAccessibilityService : AccessibilityService() {
 
         scope.launch {
             val dao = AppDatabase.get(this@CxAccessibilityService).answerDao()
-            val engine = AnswerEngine(dao) {
-                val key = AppSettings.getApiKey(this@CxAccessibilityService)
-                if (key.isBlank()) null else DeepSeekClient(key)
-            }
+            val engine = AnswerEngine(
+                dao,
+                bank = {
+                    val token = resolveBankToken(this@CxAccessibilityService)
+                    if (token.isBlank()) null else QuestionBankClient(token)
+                },
+                llm = {
+                    val key = AppSettings.getApiKey(this@CxAccessibilityService)
+                    if (key.isBlank()) null else DeepSeekClient(key)
+                }
+            )
             val result = engine.answer(q)
             val label = optionLabel(result.optionIndex)
-            updateOverlay("答案: " + label + " (" + result.source + ")")
+            updateOverlay("答案: " + label + " (" + sourceLabel(result.source) + ")")
 
             // 自动作答开关（默认开，需在设置里关闭）
             if (result.optionIndex >= 0 && AppSettings.getAutoAnswer(this@CxAccessibilityService)) {
@@ -78,6 +91,24 @@ class CxAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         hideOverlay()
         super.onDestroy()
+    }
+
+    /** 解析题库 token：手动填优先，否则从下发 URL 拉取并缓存 */
+    private suspend fun resolveBankToken(context: Context): String {
+        val manual = AppSettings.getTkToken(context)
+        if (manual.isNotBlank()) return manual
+        cachedBankToken?.let { if (it.isNotBlank()) return it }
+        val url = AppSettings.getTkTokenUrl(context).ifBlank { QuestionBankClient.DEFAULT_TOKEN_URL }
+        val t = QuestionBankClient.fetchToken(url)
+        if (t.isNotBlank()) cachedBankToken = t
+        return t
+    }
+
+    private fun sourceLabel(source: AnswerSource): String = when (source) {
+        AnswerSource.CACHE -> "缓存"
+        AnswerSource.BANK -> "题库"
+        AnswerSource.LLM -> "AI"
+        AnswerSource.NONE -> "无"
     }
 
     // ---- 悬浮窗 ----
@@ -114,7 +145,6 @@ class CxAccessibilityService : AccessibilityService() {
             overlayView = container
             windowManager?.addView(container, params)
         } catch (e: Exception) {
-            // 悬浮窗添加失败不阻塞主流程
             overlayView = null
             overlayText = null
         }

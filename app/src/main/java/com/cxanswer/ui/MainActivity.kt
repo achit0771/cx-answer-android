@@ -6,6 +6,8 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,31 +30,62 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MainScreen() {
     val context = LocalContext.current
+    var tkToken by remember { mutableStateOf(AppSettings.getTkToken(context)) }
+    var tkTokenUrl by remember { mutableStateOf(AppSettings.getTkTokenUrl(context)) }
     var apiKey by remember { mutableStateOf(AppSettings.getApiKey(context)) }
     var auto by remember { mutableStateOf(AppSettings.getAutoAnswer(context)) }
     var showOverlay by remember { mutableStateOf(AppSettings.getShowOverlay(context)) }
 
     fun openAccessibilitySettings() {
-        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-        context.startActivity(intent)
+        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     }
 
     Scaffold(topBar = { TopAppBar(title = { Text("识屏刷题") }) }) { padding ->
-        Column(Modifier.padding(padding).padding(16.dp).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("步骤：1) 填 DeepSeek API Key  2) 开启无障碍服务（悬浮窗随服务自动显示）", style = MaterialTheme.typography.bodyMedium)
+        Column(
+            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("步骤：1) 配置题库  2) 开启无障碍服务", style = MaterialTheme.typography.bodyMedium)
 
+            Text("题库 Token（留空则自动从下发 URL 拉取）", style = MaterialTheme.typography.labelLarge)
+            OutlinedTextField(
+                value = tkToken,
+                onValueChange = { tkToken = it },
+                label = { Text("题库 Token（可选）") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            OutlinedTextField(
+                value = tkTokenUrl,
+                onValueChange = { tkTokenUrl = it },
+                label = { Text("Token 下发 URL（留空用内置默认）") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            Button(onClick = {
+                AppSettings.setTkToken(context, tkToken.trim())
+                AppSettings.setTkTokenUrl(context, tkTokenUrl.trim())
+            }, modifier = Modifier.fillMaxWidth()) {
+                Text("保存题库配置")
+            }
+
+            HorizontalDivider()
+
+            Text("DeepSeek Key（可选：题库不命中时兜底）", style = MaterialTheme.typography.labelLarge)
             OutlinedTextField(
                 value = apiKey,
                 onValueChange = { apiKey = it },
-                label = { Text("DeepSeek API Key") },
+                label = { Text("DeepSeek API Key（可选）") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
             Button(onClick = {
                 AppSettings.setApiKey(context, apiKey.trim())
             }, modifier = Modifier.fillMaxWidth()) {
-                Text("保存 API Key")
+                Text("保存 DeepSeek Key")
             }
+
+            HorizontalDivider()
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = auto, onCheckedChange = { auto = it })
@@ -74,9 +107,12 @@ fun MainScreen() {
                 Text("保存悬浮窗开关")
             }
 
+            HorizontalDivider()
+
             Button(onClick = { openAccessibilitySettings() }, modifier = Modifier.fillMaxWidth()) {
                 Text("开启无障碍服务")
             }
+            Spacer(Modifier.height(24.dp))
         }
     }
 }

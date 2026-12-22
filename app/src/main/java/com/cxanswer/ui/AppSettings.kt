@@ -8,6 +8,8 @@ object AppSettings {
     private const val KEY_API = "api_key"
     private const val KEY_AUTO = "auto_answer"
     private const val KEY_SHOW_OVERLAY = "show_overlay"
+    private const val KEY_TK_TOKEN = "tk_token"
+    private const val KEY_TK_TOKEN_URL = "tk_token_url"
 
     fun getApiKey(context: Context): String {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -37,5 +39,25 @@ object AppSettings {
     fun setShowOverlay(context: Context, value: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_SHOW_OVERLAY, value).apply()
+    }
+
+    fun getTkToken(context: Context): String {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return p.getString(KEY_TK_TOKEN, "") ?: ""
+    }
+
+    fun setTkToken(context: Context, token: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_TK_TOKEN, token).apply()
+    }
+
+    fun getTkTokenUrl(context: Context): String {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return p.getString(KEY_TK_TOKEN_URL, "") ?: ""
+    }
+
+    fun setTkTokenUrl(context: Context, url: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_TK_TOKEN_URL, url).apply()
     }
 }
