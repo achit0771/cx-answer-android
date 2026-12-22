@@ -38,7 +38,7 @@ class AnswerEngine(
                     cache(hash, question, idx)
                     return AnswerResult(idx, AnswerSource.BANK, confidence = 0.9f)
                 } else {
-                    detail = "题库命中但映射失败[" + answerText.take(40) + "]"
+                    detail = "映射失败 答案=[" + answerText.take(20) + "] 选项=[" + question.options.joinToString("/").take(50) + "]"
                 }
             } else {
                 detail = "题库未命中[" + question.stem.take(30) + "]"

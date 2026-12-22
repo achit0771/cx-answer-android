@@ -11,7 +11,6 @@ import java.util.concurrent.TimeUnit
 /**
  * 言溪题库客户端：GET https://tk.enncy.cn/query?token=&title=&options=&type=
  * 命中返回答案文本；未命中/失败返回 null。
- * token 支持「服务端下发」：从配置 URL 拉取（默认 GitHub Gist），也可手动填写。
  */
 class QuestionBankClient(private val token: String) {
 
@@ -20,7 +19,6 @@ class QuestionBankClient(private val token: String) {
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
-    /** 查询题库，返回答案文本；未命中/失败返回 null */
     suspend fun query(stem: String, options: List<String>): String? = withContext(Dispatchers.IO) {
         val url = "https://tk.enncy.cn/query?" + buildQuery(token, stem, options)
         val request = Request.Builder().url(url).build()
@@ -29,7 +27,6 @@ class QuestionBankClient(private val token: String) {
                 if (!resp.isSuccessful) return@withContext null
                 val body = resp.body?.string() ?: return@withContext null
                 val json = JSONObject(body)
-                // 命中判定：code == 1 且 message == "请求成功"
                 if (json.optInt("code") != 1) return@withContext null
                 if (json.optString("message") != "请求成功") return@withContext null
                 val answer = json.optJSONObject("data")?.optString("answer") ?: return@withContext null
@@ -57,39 +54,43 @@ class QuestionBankClient(private val token: String) {
     companion object {
         /** 答案文本 -> 选项下标；无法确定返回 -1 */
         fun mapAnswerToOption(answer: String, options: List<String>): Int {
-            val a = answer.trim().trim('\n').trim()
+            val a = normalize(answer)
             if (a.isEmpty() || options.isEmpty()) return -1
 
-            // 去序号前缀 A. / A、 / (A)
-            val stripped = a.replace(Regex("^\\s*[A-Ha-h]\\s*[.、．:：)）]\\s*"), "").trim()
+            // 1. 单字母 A-H
+            val single = a.uppercase()
+            if (single.length == 1 && single[0] in 'A'..'H') {
+                return single[0] - 'A'
+            }
 
-            // 1. 精确相等
-            options.forEachIndexed { i, opt ->
-                val o = opt.trim()
-                if (o == stripped || o == a) return i
+            val normOptions = options.map { normalize(it) }
+
+            // 2. 精确相等
+            normOptions.forEachIndexed { i, o -> if (o == a) return i }
+            // 3. 选项包含答案
+            normOptions.forEachIndexed { i, o ->
+                if (o.isNotEmpty() && a.isNotEmpty() && o.contains(a)) return i
             }
-            // 2. 选项包含答案
-            options.forEachIndexed { i, opt ->
-                val o = opt.trim()
-                if (o.isNotEmpty() && stripped.isNotEmpty() && o.contains(stripped)) return i
-            }
-            // 3. 答案包含选项（取最长匹配，避免「北京」与「北京故宫」误选短项）
+            // 4. 答案包含选项（取最长匹配）
             var best = -1
             var bestLen = -1
-            options.forEachIndexed { i, opt ->
-                val o = opt.trim()
-                if (o.isNotEmpty() && stripped.isNotEmpty() && stripped.contains(o) && o.length > bestLen) {
+            normOptions.forEachIndexed { i, o ->
+                if (o.isNotEmpty() && a.isNotEmpty() && a.contains(o) && o.length > bestLen) {
                     best = i
                     bestLen = o.length
                 }
             }
             if (best >= 0) return best
-            // 4. 单字母 A-H
-            val single = stripped.uppercase()
-            if (single.length == 1 && single[0] in 'A'..'H') {
-                return single[0] - 'A'
-            }
             return -1
+        }
+
+        /** 归一化：去序号前缀、空白、首尾标点，便于匹配 */
+        private fun normalize(s: String): String {
+            var t = s
+            t = t.replace(Regex("^[\\s（(]*[A-Ha-h]\\s*[.、．:：)）]?\\s*"), "")
+            t = t.replace(Regex("[\\s\\u3000]+"), "")
+            t = t.trim('.', '。', '，', ',', '；', ';', '：', ':', '！', '!', '？', '?')
+            return t
         }
     }
 }
