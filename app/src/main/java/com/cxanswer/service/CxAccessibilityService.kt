@@ -92,8 +92,12 @@ class CxAccessibilityService : AccessibilityService() {
             )
             val result = engine.answer(q)
             val label = optionLabel(result.optionIndex)
-            Log.i(TAG, "答题结果 答案=" + label + " 来源=" + result.source)
-            updateOverlay("答案: " + label + " (" + sourceLabel(result.source) + ")")
+            Log.i(TAG, "答题结果 答案=" + label + " 来源=" + result.source + " 详情=" + result.detail)
+            if (result.optionIndex < 0 && result.detail.isNotEmpty()) {
+                updateOverlay("不确定(" + sourceLabel(result.source) + ") " + result.detail)
+            } else {
+                updateOverlay("答案: " + label + " (" + sourceLabel(result.source) + ")")
+            }
 
             if (result.optionIndex >= 0 && AppSettings.getAutoAnswer(this@CxAccessibilityService)) {
                 delay(600)

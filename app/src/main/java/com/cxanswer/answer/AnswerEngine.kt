@@ -26,6 +26,8 @@ class AnswerEngine(
             return AnswerResult(cached.answerIndex, AnswerSource.CACHE, confidence = 1f)
         }
 
+        var detail = ""
+
         // 2) 题库 API
         val bankClient = bank()
         if (bankClient != null) {
@@ -35,14 +37,21 @@ class AnswerEngine(
                 if (idx >= 0) {
                     cache(hash, question, idx)
                     return AnswerResult(idx, AnswerSource.BANK, confidence = 0.9f)
+                } else {
+                    detail = "题库命中但映射失败[" + answerText.take(40) + "]"
                 }
+            } else {
+                detail = "题库未命中[" + question.stem.take(30) + "]"
             }
         }
 
         // 3) DeepSeek 兜底
-        val client = llm() ?: return AnswerResult(-1, AnswerSource.NONE)
+        val client = llm()
+        if (client == null) {
+            return AnswerResult(-1, AnswerSource.NONE, detail = if (detail.isEmpty()) "未配置DeepSeek" else detail)
+        }
         val index = client.chooseOption(question.stem, question.options)
-        if (index < 0) return AnswerResult(-1, AnswerSource.NONE)
+        if (index < 0) return AnswerResult(-1, AnswerSource.NONE, detail = if (detail.isEmpty()) "DeepSeek无法确定" else detail)
         cache(hash, question, index)
         return AnswerResult(index, AnswerSource.LLM, confidence = 0.8f)
     }

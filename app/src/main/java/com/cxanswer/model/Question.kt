@@ -11,11 +11,12 @@ data class Question(
     }
 }
 
-/** 答题结果：命中来源 + 选中的选项下标（-1 表示不确定不自动答） */
+/** 答题结果：命中来源 + 选中的选项下标（-1 表示不确定不自动答）；detail 为诊断信息 */
 data class AnswerResult(
     val optionIndex: Int,
     val source: AnswerSource,
     val confidence: Float = 0f,
+    val detail: String = "",
 )
 
 enum class AnswerSource { CACHE, BANK, LLM, NONE }
