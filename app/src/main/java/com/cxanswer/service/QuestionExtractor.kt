@@ -7,8 +7,8 @@ import com.cxanswer.model.Question
 
 /**
  * 从无障碍语义树中提取题目与选项。
- * 第一版通用启发式：收集所有非空文本节点，按屏幕位置排序，
- * 较长的文本作题干，以 A./B./C. 等开头的作选项。
+ * 通用启发式：收集所有非空文本节点，按屏幕位置排序，
+ * 以 A./A、/(A) 等开头或单字母 A-H 的作选项，其余较长文本作题干。
  */
 object QuestionExtractor {
 
@@ -17,12 +17,12 @@ object QuestionExtractor {
         val optionNodes: List<AccessibilityNodeInfo>,
     )
 
-    private val optionRegex = Regex("^\\s*[A-Ha-h]\\s*[.、．:：)）]")
+    // 选项开头：A. / A、 / A: / A： / (A) / （A） / A) / A） / A 后跟空格
+    private val optionRegex = Regex("^[\\s（(]*[A-Ha-h]\\s*[.、．:：)）]?\\s*")
 
     fun extract(root: AccessibilityNodeInfo?): Extracted? {
         if (root == null) return null
-        val nodes = ArrayList<AccessibilityNodeInfo>()
-        collectTextNodes(root, nodes)
+        val nodes = collectTextNodes(root)
         if (nodes.isEmpty()) return null
 
         nodes.sortWith(compareBy({ boundsOf(it).top }, { boundsOf(it).left }))
@@ -34,7 +34,7 @@ object QuestionExtractor {
             val raw = n.text?.toString()?.trim() ?: ""
             if (raw.isEmpty()) continue
             val text = FontDecryptor.decrypt(raw)
-            if (optionRegex.containsMatchIn(text)) {
+            if (isOptionStart(text)) {
                 optionNodes.add(n)
             } else if (text.length > 1) {
                 stemParts.add(text)
@@ -51,12 +51,43 @@ object QuestionExtractor {
         return Extracted(Question(stem, options), optionNodes)
     }
 
-    private fun collectTextNodes(node: AccessibilityNodeInfo?, out: MutableList<AccessibilityNodeInfo>) {
+    /** 判断文本是否为选项开头 */
+    private fun isOptionStart(text: String): Boolean {
+        val t = text.trim()
+        if (t.isEmpty()) return false
+        if (optionRegex.containsMatchIn(t)) return true
+        // 单字母 A-H（字母与选项内容分开渲染的情况）
+        if (t.length == 1 && (t[0] in 'A'..'H' || t[0] in 'a'..'h')) return true
+        return false
+    }
+
+    /** 诊断：返回当前窗口的节点数、选项数、文本样本（用于排查识别失败） */
+    fun diagnose(root: AccessibilityNodeInfo?): String {
+        if (root == null) return "root=null"
+        val nodes = collectTextNodes(root)
+        var optCount = 0
+        val samples = ArrayList<String>()
+        for (n in nodes) {
+            val t = n.text?.toString()?.trim() ?: ""
+            if (t.isEmpty()) continue
+            if (isOptionStart(t)) optCount++
+            if (samples.size < 6) samples.add(t.take(24))
+        }
+        return "节点=" + nodes.size + " 选项=" + optCount + " | " + samples.joinToString(" || ")
+    }
+
+    private fun collectTextNodes(node: AccessibilityNodeInfo?): MutableList<AccessibilityNodeInfo> {
+        val out = ArrayList<AccessibilityNodeInfo>()
+        collectInto(node, out)
+        return out
+    }
+
+    private fun collectInto(node: AccessibilityNodeInfo?, out: MutableList<AccessibilityNodeInfo>) {
         if (node == null) return
         val t = node.text?.toString()?.trim()
         if (!t.isNullOrEmpty()) out.add(node)
         for (i in 0 until node.childCount) {
-            collectTextNodes(node.getChild(i), out)
+            collectInto(node.getChild(i), out)
         }
     }
 
