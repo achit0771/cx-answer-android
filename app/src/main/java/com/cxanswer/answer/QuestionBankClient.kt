@@ -1,96 +1,45 @@
 package com.cxanswer.answer
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
+import com.cxanswer.model.Question
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import org.json.JSONObject
-import java.net.URLEncoder
-import java.util.concurrent.TimeUnit
 
-/**
- * 言溪题库客户端：GET https://tk.enncy.cn/query?token=&title=&options=&type=
- * 命中返回答案文本；未命中/失败返回 null。
- */
-class QuestionBankClient(private val token: String) {
-
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .build()
-
-    suspend fun query(stem: String, options: List<String>): String? = withContext(Dispatchers.IO) {
-        val url = "https://tk.enncy.cn/query?" + buildQuery(token, stem, options)
-        val request = Request.Builder().url(url).build()
-        try {
-            client.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext null
-                val body = resp.body?.string() ?: return@withContext null
-                val json = JSONObject(body)
-                if (json.optInt("code") != 1) return@withContext null
-                if (json.optString("message") != "请求成功") return@withContext null
-                val answer = json.optJSONObject("data")?.optString("answer") ?: return@withContext null
-                val clean = answer.trim()
-                if (clean.isEmpty()) return@withContext null
-                clean
-            }
-        } catch (e: Exception) {
-            null
-        }
+class QuestionBankClient(
+    private val token: String,
+    private val endpoint: String = "https://tk.enncy.cn/query",
+) {
+    suspend fun query(question: Question): Reply {
+        if (token.isBlank()) return Reply.Failure("尚未配置题库")
+        val url = endpoint.toHttpUrl().newBuilder()
+            .addQueryParameter("token", token)
+            .addQueryParameter("title", question.stem)
+            .addQueryParameter("options", question.options.joinToString("\n"))
+            .build()
+        return Transport.execute(Request.Builder().url(url).build(), ::decode)
     }
-
-    private fun buildQuery(token: String, stem: String, options: List<String>): String {
-        val sb = StringBuilder()
-        sb.append("token=").append(enc(token))
-        sb.append("&title=").append(enc(stem))
-        if (options.isNotEmpty()) {
-            sb.append("&options=").append(enc(options.joinToString("\n")))
-        }
-        return sb.toString()
-    }
-
-    private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
 
     companion object {
-        /** 答案文本 -> 选项下标；无法确定返回 -1 */
-        fun mapAnswerToOption(answer: String, options: List<String>): Int {
-            val a = normalize(answer)
-            if (a.isEmpty() || options.isEmpty()) return -1
+        fun mapAnswerToOption(answer: String, options: List<String>) = OptionMatcher.match(answer, options)
 
-            // 1. 单字母 A-H
-            val single = a.uppercase()
-            if (single.length == 1 && single[0] in 'A'..'H') {
-                return single[0] - 'A'
-            }
-
-            val normOptions = options.map { normalize(it) }
-
-            // 2. 精确相等
-            normOptions.forEachIndexed { i, o -> if (o == a) return i }
-            // 3. 选项包含答案
-            normOptions.forEachIndexed { i, o ->
-                if (o.isNotEmpty() && a.isNotEmpty() && o.contains(a)) return i
-            }
-            // 4. 答案包含选项（取最长匹配）
-            var best = -1
-            var bestLen = -1
-            normOptions.forEachIndexed { i, o ->
-                if (o.isNotEmpty() && a.isNotEmpty() && a.contains(o) && o.length > bestLen) {
-                    best = i
-                    bestLen = o.length
+        internal fun decode(json: JSONObject): Reply {
+            val message = json.optString("message")
+            if (json.optInt("code") != 1) {
+                return when {
+                    message.contains("token", ignoreCase = true) || message.contains("密钥") ->
+                        Reply.Failure("凭据无效，请检查题库设置")
+                    message.contains("积分") || message.contains("余额") -> Reply.Failure("题库积分不足")
+                    message.contains("频繁") -> Reply.Failure("请求过于频繁")
+                    listOf("未找到", "未搜索到", "暂无答案", "查无此题", "未查询到", "未命中")
+                        .any(message::contains) -> Reply.Miss
+                    else -> Reply.Failure("查询失败，请检查题库配置")
                 }
             }
-            if (best >= 0) return best
-            return -1
-        }
-
-        /** 归一化：去序号前缀、空白、首尾标点，便于匹配 */
-        private fun normalize(s: String): String {
-            var t = s
-            t = t.replace(Regex("^[\\s（(]*[A-Ha-h]\\s*[.、．:：)）]?\\s*"), "")
-            t = t.replace(Regex("[\\s\\u3000]+"), "")
-            t = t.trim('.', '。', '，', ',', '；', ';', '：', ':', '！', '!', '？', '?')
-            return t
+            val data = json.optJSONObject("data") ?: return Reply.Failure("题库响应格式异常")
+            if (!data.has("answer")) return Reply.Failure("未返回答案字段")
+            if (data.isNull("answer")) return Reply.Miss
+            val answer = (data.opt("answer") as? String)?.trim() ?: return Reply.Failure("答案格式不受支持")
+            return if (answer.isBlank()) Reply.Miss else Reply.Hit(answer)
         }
     }
 }

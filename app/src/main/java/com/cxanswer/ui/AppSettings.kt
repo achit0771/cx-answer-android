@@ -1,52 +1,54 @@
 package com.cxanswer.ui
 
 import android.content.Context
+import com.cxanswer.model.Preview
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
-/** 简单键值存储：API Key 与策略开关。第一版用 SharedPreferences。 */
+/** A fresh session always starts offline. Do not put credentials in saved state or preferences. */
+class Session(
+    val bank: String = "",
+    val apiKey: String = "",
+    val model: String = "deepseek-flash",
+    val enabled: Boolean = false,
+    val auto: Boolean = false,
+    val overlay: Boolean = true,
+) {
+    val online get() = bank.isNotEmpty() || apiKey.isNotEmpty()
+
+    fun changed(
+        bank: String = this.bank,
+        apiKey: String = this.apiKey,
+        model: String = this.model,
+        enabled: Boolean = this.enabled,
+        auto: Boolean = this.auto,
+        overlay: Boolean = this.overlay,
+    ) = Session(bank.trim(), apiKey.trim(), model, enabled, auto, overlay)
+}
+
 object AppSettings {
-    private const val PREFS = "cx_settings"
-    private const val KEY_API = "api_key"
-    private const val KEY_AUTO = "auto_answer"
-    private const val KEY_SHOW_OVERLAY = "show_overlay"
-    private const val KEY_TK_TOKEN = "tk_token"
+    private val mutableSession = MutableStateFlow(Session())
+    val session = mutableSession.asStateFlow()
+    val connected = MutableStateFlow(false)
+    val preview = MutableStateFlow<Preview?>(null)
 
-    fun getApiKey(context: Context): String {
-        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return p.getString(KEY_API, "") ?: ""
+    fun start(context: Context) {
+        // Purge the old preferences file on upgrade, including credentials and default-on clicking.
+        context.deleteSharedPreferences("cx_settings")
+        val prefs = context.getSharedPreferences("display", Context.MODE_PRIVATE)
+        mutableSession.value = Session(overlay = prefs.getBoolean("overlay", true))
     }
 
-    fun setApiKey(context: Context, key: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_API, key).apply()
+    fun apply(session: Session) { mutableSession.value = session }
+
+    fun overlay(context: Context, enabled: Boolean) {
+        context.getSharedPreferences("display", Context.MODE_PRIVATE)
+            .edit().putBoolean("overlay", enabled).apply()
+        apply(session.value.changed(overlay = enabled))
     }
 
-    fun getAutoAnswer(context: Context): Boolean {
-        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return p.getBoolean(KEY_AUTO, true)
-    }
-
-    fun setAutoAnswer(context: Context, value: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY_AUTO, value).apply()
-    }
-
-    fun getShowOverlay(context: Context): Boolean {
-        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return p.getBoolean(KEY_SHOW_OVERLAY, true)
-    }
-
-    fun setShowOverlay(context: Context, value: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY_SHOW_OVERLAY, value).apply()
-    }
-
-    fun getTkToken(context: Context): String {
-        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return p.getString(KEY_TK_TOKEN, "") ?: ""
-    }
-
-    fun setTkToken(context: Context, token: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_TK_TOKEN, token).apply()
+    fun pause() {
+        preview.value = null
+        apply(Session(overlay = session.value.overlay))
     }
 }
