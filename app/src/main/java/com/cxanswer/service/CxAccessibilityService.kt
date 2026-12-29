@@ -94,7 +94,8 @@ class CxAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (!AppSettings.connected.value || !AppSettings.session.value.enabled) return
         if (event?.packageName?.toString() != QuestionExtractor.TARGET) return
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) runner.invalidate()
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            runner.activeWindow != event.windowId) runner.invalidate()
         if (scheduled?.isActive == true) return
         scheduled = scope.launch {
             delay(120)

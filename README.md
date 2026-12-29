@@ -1,60 +1,37 @@
-# 识屏刷题（CxAnswer）
+# 识屏刷题 · CxAnswer
 
-学习通「自动识屏 + 自动刷题」安卓端 App。基于无障碍服务读取答题页面语义树，结合本地题库缓存与 DeepSeek 大模型自动作答。
+Android 单选练习助手。读取学习通开放的无障碍文本，在悬浮窗显示参考答案，支持把人工确认的答案保存在本机。默认离线、手动选择。仅用于个人练习，勿用于考试或学分考核。
 
-> **免责声明**：本项目仅用于个人日常测验 / 章节习题辅助与技术学习，**不用于考试、学分考核等场景**。使用后果由使用者自行承担。
+[下载最新版 APK](https://github.com/achit0771/cx-answer-android/releases/latest) · [许可证](LICENSE)
 
-## 功能
+## 第一次使用
 
-- 无障碍服务读取题目与选项（`AccessibilityNodeInfo` 语义树，免 root、免截图 OCR）
-- 三层答题命中：本地 Room 题库缓存 → DeepSeek LLM 作答 → 不确定不答
-- 悬浮窗显示答案与来源，支持一键开启自动点击（拟人化随机延迟）
-- Jetpack Compose 主界面（填 API Key、开关、日志）
-- 字体加密解密占位接口（后续接映射表）
+1. 在发布页下载 APK 并安装。旧版用户建议直接覆盖安装，打开一次新版完成升级。旧设置中的服务凭据会被清除，旧题库保留为待确认记录。
+2. 打开应用，点「打开无障碍设置」，启用「识屏刷题 · 练习助手」。返回应用点「开始练习」。悬浮提示由无障碍服务显示，无需额外的悬浮窗权限。
+3. 进入学习通的练习页面。识别完整单选题后，可拖动提示文字改变位置，点「重试」重新查询，点「暂停」停止本次练习并清除会话凭据。
+4. 若提示本地未收录，回到「练习」页的「最近一题」选择答案，点「确认并存入题库」。在「题库」中可以搜索、纠错或删除记录。
 
-## 技术栈
+## 查询与隐私
 
-- Kotlin + Jetpack Compose
-- AccessibilityService（取题 + 点击）
-- Room (SQLite) 本地题库缓存
-- OkHttp（DeepSeek `/chat/completions`）
-- minSdk 26 / targetSdk 34
+- **离线模式**只查本机已确认记录。题干、选项与顺序必须一致。首次安装没有预置题库。
+- **在线模式**需要在「设置」手动填写个人凭据并点「本次启用在线查询」。题库与模型可单独使用。凭据只保留在进程内，不写入应用设置。清除凭据、暂停练习或进程结束后需要重新填写。
+- 同时启用两个来源时先查言溪题库，仅在明确未命中时请求 DeepSeek。鉴权失败、限流、网络故障、答案存在歧义时都会停止。外部服务可能收费。
+- 启用的服务会收到题干和选项。言溪题库通过 HTTPS 查询参数接收 Token 和题目，服务端可能记录这些参数。DeepSeek 通过授权头接收 API Key。应用不上传截图，不记录题目原文或凭据日志。
+- 「题库建议」「AI 建议」不会自动变成已确认答案。「点击已确认答案」默认关闭，需要单独开启，只对本地人工确认的选项生效。切题、离开页面或暂停时取消旧请求，不使用坐标手势，不自动交卷。
+- 自动识别依赖可见的无障碍节点。选项缺失、页面含多题、乱码、图片题或不支持的题型可能无法识别。请自行核对题面与答案。
 
-## 构建
+## 旧版本
 
-要求：JDK 17+、Android SDK（platform 34）。
+历史 v0.2.0 至 v0.2.6 的发布附件已移除预置凭据和默认下发入口。旧版仍可能保存用户自己输入的凭据。请使用最新版覆盖先前下载的安装包。此前已公开的凭据应由持有人在服务商端撤销或轮换。
 
-```bash
-./gradlew assembleDebug    # Linux / macOS
-gradlew.bat assembleDebug  # Windows
+## 开发与验证
+
+使用 JDK 17、Android SDK 34、Gradle Wrapper 8.4，最低 Android 8.0（API 26）。
+
+```sh
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
-产物：`app/build/outputs/apk/debug/app-debug.apk`。
+Windows 将 `./gradlew` 换成 `.\gradlew.bat`。调试包位于 `app/build/outputs/apk/debug/app-debug.apk`。首次运行需要下载依赖和 Robolectric Android 运行时。测试使用合成题面、本机模拟 HTTP 服务和虚拟时钟，无需实际凭据或手机。
 
-## 安装与使用
-
-1. 安装 APK（`adb install app-debug.apk` 或手机直接安装）。
-2. 打开 App → 填入 DeepSeek API Key → 保存。
-3. App 内「开启无障碍服务」→ 系统设置里找到「识屏刷题·无障碍取题服务」→ 打开。
-4. App 内「开启悬浮窗」→ 允许「显示在其他应用上层」。
-5. 打开学习通进入答题页，悬浮窗显示答案；勾选「自动点击」可自动作答。
-
-答案来源：`CACHE`（本地命中，最准）/ `LLM`（DeepSeek）/ `不确定`（需人工作答）。
-
-## 已知限制（第一版）
-
-- 字体解密为占位接口，学习通自定义字体置换的题目可能读到乱码（标记「需解密」，不阻塞主流程）。
-- 取题为通用启发式，需真机实测调优。
-- 仅支持客观单选；多选/判断/填空待加。
-- 未做多采样投票、选项乱序对齐、拟人化参数面板。
-
-## 参考项目
-
-- [Samueli924/chaoxing](https://github.com/Samueli924/chaoxing)
-- [DaRin1403/xuexitong-autostudy](https://github.com/DaRin1403/xuexitong-autostudy)
-- [tzg-nz/ChaoxingAuto](https://github.com/tzg-nz/ChaoxingAuto)
-- [227547089/HanakoAI-accessibility-reader](https://github.com/227547089/HanakoAI-accessibility-reader)
-
-## License
-
-[MIT](LICENSE)
+构建未签名发布包可执行 `./gradlew :app:assembleRelease`。发布私钥不在仓库内。自行编译的 APK 使用不同签名时，不能直接覆盖安装官方发布包。
