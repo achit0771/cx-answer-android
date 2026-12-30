@@ -2,16 +2,14 @@ package com.cxanswer.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.cxanswer.BuildConfig
 
 @Composable
 private fun Toggle(title: String, hint: String, checked: Boolean, change: (Boolean) -> Unit) {
@@ -19,13 +17,6 @@ private fun Toggle(title: String, hint: String, checked: Boolean, change: (Boole
         Column(Modifier.weight(1f).padding(end = 12.dp)) { Heading(title); Note(hint) }
         Switch(checked = checked, onCheckedChange = change)
     }
-}
-
-@Composable
-private fun Credential(label: String, value: String, onChange: (String) -> Unit) {
-    OutlinedTextField(value, onChange, Modifier.fillMaxWidth(), label = { Text(label) },
-        singleLine = true, visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
 }
 
 @Composable
@@ -78,7 +69,7 @@ internal fun SettingsScreen(session: Session, notify: (String) -> Unit) {
                 Text("清除凭据并离线")
             }
         }
-        Note("CxAnswer  0.3.0   ·   仅用于个人练习")
+        Note("CxAnswer  ${BuildConfig.VERSION_NAME}   ·   仅用于个人练习")
         Spacer(Modifier.height(10.dp))
     }
     if (confirmAuto) AlertDialog(
