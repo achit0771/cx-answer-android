@@ -1,18 +1,15 @@
 package com.cxanswer
 
 import android.content.Context
-import android.view.WindowManager
 import com.cxanswer.db.AppDatabase
 import com.cxanswer.model.Question
 import com.cxanswer.ui.AppSettings
-import com.cxanswer.ui.MainActivity
 import com.cxanswer.ui.Session
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -56,14 +53,6 @@ class UpgradeTest {
             assertNull(updated.verifiedIndex(q.copy(options = q.options.reversed())))
             dao.clear()
             assertNull(dao.find(q.fingerprint()))
-        }
-    }
-
-    @Test fun mainScreenStartsWithSecureWindow() {
-        Robolectric.buildActivity(MainActivity::class.java).use { controller ->
-            val activity = controller.setup().get()
-            assertTrue(activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
-            assertTrue(activity.window.decorView.isAttachedToWindow)
         }
     }
 }

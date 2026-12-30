@@ -2,6 +2,7 @@ package com.cxanswer.ui
 
 import android.text.method.PasswordTransformationMethod
 import android.view.KeyEvent
+import android.view.WindowManager
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import androidx.compose.ui.test.*
@@ -21,6 +22,12 @@ import java.util.concurrent.TimeUnit
 @Config(sdk = [34])
 class CredentialInputTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test fun mainScreenStartsWithSecureWindow() {
+        val window = compose.activity.window
+        assertTrue(window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+        assertTrue(window.decorView.isAttachedToWindow)
+    }
 
     @Before fun openSettings() {
         compose.onNodeWithText("设置").performClick()
